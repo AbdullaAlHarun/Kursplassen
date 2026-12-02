@@ -1,6 +1,10 @@
 @Kursplassen_HostAddress = http://localhost:5095
 
-GET {{Kursplassen_HostAddress}}/weatherforecast/
-Accept: application/json
+POST {{Kursplassen_HostAddress}}/api/auth/register
+Content-Type: application/json
 
-###
+{
+  "email": "participant@example.test",
+  "displayName": "Test Participant",
+  "password": "LocalTestPassword2026"
+}
