@@ -38,6 +38,32 @@ public class AuthService(
         }
 
         return new RegisterResponse(
-            user.Id, user.Email, user.DisplayName, user.Role.ToString());
+            user.Id,
+            user.Email,
+            user.DisplayName,
+            user.Role.ToString());
+    }
+
+    public async Task<User?> VerifyCredentialsAsync(
+        LoginRequest request,
+        CancellationToken cancellationToken)
+    {
+        var email = request.Email.Trim().ToLowerInvariant();
+
+        var user = await db.Users
+            .AsNoTracking()
+            .SingleOrDefaultAsync(account => account.Email == email, cancellationToken);
+
+        if (user is null)
+        {
+            return null;
+        }
+
+        var result = passwordHasher.VerifyHashedPassword(
+            user,
+            user.PasswordHash,
+            request.Password);
+
+        return result == PasswordVerificationResult.Failed ? null : user;
     }
 }
