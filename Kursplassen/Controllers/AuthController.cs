@@ -3,6 +3,7 @@ using Kursplassen.Dtos;
 using Kursplassen.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Kursplassen.Controllers;
@@ -58,12 +59,31 @@ public class AuthController(AuthService authService) : ControllerBase
                 new Claim(ClaimTypes.Email, response.Email),
                 new Claim(ClaimTypes.Role, response.Role)
             ],
-            CookieAuthenticationDefaults.AuthenticationScheme);
+             CookieAuthenticationDefaults.AuthenticationScheme);
 
         await HttpContext.SignInAsync(
             CookieAuthenticationDefaults.AuthenticationScheme,
             new ClaimsPrincipal(identity));
 
         return Ok(response);
+    }
+
+    [Authorize]
+    [HttpGet("me")]
+    [ProducesResponseType<RegisterResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public ActionResult<RegisterResponse> Me()
+    {
+        var email = User.FindFirstValue(ClaimTypes.Email);
+        var displayName = User.FindFirstValue(ClaimTypes.Name);
+        var role = User.FindFirstValue(ClaimTypes.Role);
+
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id)
+            || email is null || displayName is null || role is null)
+        {
+            return Unauthorized();
+        }
+
+        return Ok(new RegisterResponse(id, email, displayName, role));
     }
 }
