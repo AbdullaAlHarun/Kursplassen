@@ -1,8 +1,6 @@
 using System.Security.Claims;
 using Kursplassen.Dtos;
 using Kursplassen.Services;
-using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -10,7 +8,9 @@ namespace Kursplassen.Controllers;
 
 [ApiController]
 [Route("api/auth")]
-public class AuthController(AuthService authService) : ControllerBase
+public class AuthController(
+    AuthService authService,
+    JwtTokenService tokenService) : ControllerBase
 {
     [HttpPost("register")]
     [ProducesResponseType<RegisterResponse>(StatusCodes.Status201Created)]
@@ -33,10 +33,10 @@ public class AuthController(AuthService authService) : ControllerBase
     }
 
     [HttpPost("login")]
-    [ProducesResponseType<RegisterResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<LoginResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
-    public async Task<ActionResult<RegisterResponse>> Login(
+    public async Task<ActionResult<LoginResponse>> Login(
         [FromBody] LoginRequest request,
         CancellationToken cancellationToken)
     {
@@ -49,23 +49,10 @@ public class AuthController(AuthService authService) : ControllerBase
                 title: "Invalid email or password.");
         }
 
-        var response = new RegisterResponse(
+        var account = new RegisterResponse(
             user.Id, user.Email, user.DisplayName, user.Role.ToString());
 
-        var identity = new ClaimsIdentity(
-            [
-                new Claim(ClaimTypes.NameIdentifier, response.Id.ToString()),
-                new Claim(ClaimTypes.Name, response.DisplayName),
-                new Claim(ClaimTypes.Email, response.Email),
-                new Claim(ClaimTypes.Role, response.Role)
-            ],
-             CookieAuthenticationDefaults.AuthenticationScheme);
-
-        await HttpContext.SignInAsync(
-            CookieAuthenticationDefaults.AuthenticationScheme,
-            new ClaimsPrincipal(identity));
-
-        return Ok(response);
+        return Ok(tokenService.CreateToken(account));
     }
 
     [Authorize]
