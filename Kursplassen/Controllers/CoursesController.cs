@@ -185,6 +185,35 @@ public class CoursesController(
     }
 
     [Authorize(Roles = nameof(UserRole.Instructor))]
+    [HttpDelete("{courseId:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> DeleteCourse(
+        [FromRoute] Guid courseId,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId))
+        {
+            return Unauthorized();
+        }
+
+        var result = await courseService.DeleteAsync(courseId, ownerId, cancellationToken);
+
+        return result switch
+        {
+            CourseDeleteResult.Deleted => NoContent(),
+            CourseDeleteResult.NotFound => NotFound(),
+            CourseDeleteResult.HasActiveEnrolments => Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Courses with active enrolments cannot be deleted."),
+            _ => throw new InvalidOperationException("Unexpected course delete result.")
+        };
+    }
+
+    [Authorize(Roles = nameof(UserRole.Instructor))]
     [HttpPost("{id:guid}/publish")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
