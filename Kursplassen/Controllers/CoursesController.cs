@@ -1,5 +1,8 @@
+using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
 using Kursplassen.Data;
 using Kursplassen.Models;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -30,6 +33,100 @@ public class CoursesController(KursplassenDbContext db) : ControllerBase
 
         return Ok(courses);
     }
+
+    [Authorize(Roles = nameof(UserRole.Instructor))]
+    [HttpPost]
+    [ProducesResponseType<CreateCourseResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<CreateCourseResponse>> CreateCourse(
+        [FromBody] CreateCourseRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId))
+        {
+            return Unauthorized();
+        }
+
+        if (request.StartsAtUtc is not { } startsAt
+            || request.EndsAtUtc is not { } endsAt
+            || endsAt <= startsAt)
+        {
+            ModelState.AddModelError(
+                nameof(request.EndsAtUtc),
+                "The end time must be after the start time.");
+
+            return ValidationProblem(ModelState);
+        }
+
+        var now = DateTime.UtcNow;
+        var course = new Course
+        {
+            Id = Guid.NewGuid(),
+            OwnerUserId = ownerId,
+            Title = request.Title.Trim(),
+            Description = request.Description.Trim(),
+            StartsAtUtc = startsAt.UtcDateTime,
+            EndsAtUtc = endsAt.UtcDateTime,
+            Location = request.Location.Trim(),
+            Capacity = request.Capacity,
+            Status = CourseStatus.Draft,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now
+        };
+
+        db.Courses.Add(course);
+        await db.SaveChangesAsync(cancellationToken);
+
+        return StatusCode(
+            StatusCodes.Status201Created,
+            new CreateCourseResponse(course.Id, course.Status.ToString()));
+    }
+
+    [Authorize(Roles = nameof(UserRole.Instructor))]
+    [HttpPost("{id:guid}/publish")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> PublishCourse(
+        [FromRoute] Guid id,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId))
+        {
+            return Unauthorized();
+        }
+
+        var course = await db.Courses.SingleOrDefaultAsync(
+            course => course.Id == id && course.OwnerUserId == ownerId,
+            cancellationToken);
+
+        if (course is null)
+        {
+            return NotFound();
+        }
+
+        if (course.Status == CourseStatus.Published)
+        {
+            return NoContent();
+        }
+
+        if (course.Status != CourseStatus.Draft)
+        {
+            return Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Only draft courses can be published.");
+        }
+
+        course.Status = CourseStatus.Published;
+        course.UpdatedAtUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync(cancellationToken);
+
+        return NoContent();
+    }
 }
 
 public record CourseSummary(
@@ -40,3 +137,26 @@ public record CourseSummary(
     DateTime EndsAtUtc,
     string Location,
     uint Capacity);
+
+public sealed class CreateCourseRequest
+{
+    [Required, StringLength(180)]
+    public string Title { get; init; } = string.Empty;
+
+    [Required, StringLength(16000)]
+    public string Description { get; init; } = string.Empty;
+
+    [Required]
+    public DateTimeOffset? StartsAtUtc { get; init; }
+
+    [Required]
+    public DateTimeOffset? EndsAtUtc { get; init; }
+
+    [Required, StringLength(180)]
+    public string Location { get; init; } = string.Empty;
+
+    [Range(typeof(uint), "1", "4294967295")]
+    public uint Capacity { get; init; }
+}
+
+public record CreateCourseResponse(Guid Id, string Status);
