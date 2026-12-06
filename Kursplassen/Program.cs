@@ -35,6 +35,7 @@ builder.Services.AddDbContext<KursplassenDbContext>(options =>
 
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddScoped<AuthService>();
+builder.Services.AddScoped<CourseService>();
 builder.Services.AddSingleton(new JwtTokenService(signingKey));
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)

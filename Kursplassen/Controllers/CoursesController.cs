@@ -1,7 +1,8 @@
-using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using Kursplassen.Data;
+using Kursplassen.Dtos;
 using Kursplassen.Models;
+using Kursplassen.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -10,7 +11,9 @@ namespace Kursplassen.Controllers;
 
 [ApiController]
 [Route("api/courses")]
-public class CoursesController(KursplassenDbContext db) : ControllerBase
+public class CoursesController(
+    KursplassenDbContext db,
+    CourseService courseService) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<List<CourseSummary>>> GetCourses(
@@ -134,6 +137,54 @@ public class CoursesController(KursplassenDbContext db) : ControllerBase
     }
 
     [Authorize(Roles = nameof(UserRole.Instructor))]
+    [HttpPut("{courseId:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> UpdateCourse(
+        [FromRoute] Guid courseId,
+        [FromBody] CreateCourseRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId))
+        {
+            return Unauthorized();
+        }
+
+        if (request.StartsAtUtc is not { } startsAt
+            || request.EndsAtUtc is not { } endsAt
+            || endsAt <= startsAt)
+        {
+            ModelState.AddModelError(
+                nameof(request.EndsAtUtc),
+                "The end time must be after the start time.");
+
+            return ValidationProblem(ModelState);
+        }
+
+        var result = await courseService.UpdateAsync(
+            courseId,
+            ownerId,
+            request,
+            startsAt.UtcDateTime,
+            endsAt.UtcDateTime,
+            cancellationToken);
+
+        return result switch
+        {
+            CourseUpdateResult.Updated => NoContent(),
+            CourseUpdateResult.NotFound => NotFound(),
+            CourseUpdateResult.CapacityTooLow => Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Capacity cannot be lower than the number of active enrolments."),
+            _ => throw new InvalidOperationException("Unexpected course update result.")
+        };
+    }
+
+    [Authorize(Roles = nameof(UserRole.Instructor))]
     [HttpPost("{id:guid}/publish")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -177,46 +228,3 @@ public class CoursesController(KursplassenDbContext db) : ControllerBase
         return NoContent();
     }
 }
-
-public record CourseSummary(
-    Guid Id,
-    string Title,
-    string Description,
-    DateTime StartsAtUtc,
-    DateTime EndsAtUtc,
-    string Location,
-    uint Capacity);
-
-public record CourseDetails(
-    Guid Id,
-    string Title,
-    string Description,
-    DateTime StartsAtUtc,
-    DateTime EndsAtUtc,
-    string Location,
-    uint Capacity,
-    long ActiveEnrolments,
-    long AvailableSeats);
-
-public sealed class CreateCourseRequest
-{
-    [Required, StringLength(180)]
-    public string Title { get; init; } = string.Empty;
-
-    [Required, StringLength(16000)]
-    public string Description { get; init; } = string.Empty;
-
-    [Required]
-    public DateTimeOffset? StartsAtUtc { get; init; }
-
-    [Required]
-    public DateTimeOffset? EndsAtUtc { get; init; }
-
-    [Required, StringLength(180)]
-    public string Location { get; init; } = string.Empty;
-
-    [Range(typeof(uint), "1", "4294967295")]
-    public uint Capacity { get; init; }
-}
-
-public record CreateCourseResponse(Guid Id, string Status);
