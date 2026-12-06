@@ -34,6 +34,55 @@ public class CoursesController(KursplassenDbContext db) : ControllerBase
         return Ok(courses);
     }
 
+    [HttpGet("{courseId:guid}")]
+    [ProducesResponseType<CourseDetails>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<CourseDetails>> GetCourse(
+        [FromRoute] Guid courseId,
+        CancellationToken cancellationToken)
+    {
+        Guid? instructorId = User.IsInRole(nameof(UserRole.Instructor))
+            && Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)
+            ? userId
+            : null;
+
+        var course = await db.Courses
+            .AsNoTracking()
+            .Where(course => course.Id == courseId
+                && (course.Status == CourseStatus.Published
+                    || course.OwnerUserId == instructorId))
+            .Select(course => new
+            {
+                course.Id,
+                course.Title,
+                course.Description,
+                course.StartsAtUtc,
+                course.EndsAtUtc,
+                course.Location,
+                course.Capacity,
+                ActiveEnrolments = db.Registrations.LongCount(registration =>
+                    registration.CourseId == course.Id
+                    && registration.CancelledAtUtc == null)
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+
+        if (course is null)
+        {
+            return NotFound();
+        }
+
+        return Ok(new CourseDetails(
+            course.Id,
+            course.Title,
+            course.Description,
+            DateTime.SpecifyKind(course.StartsAtUtc, DateTimeKind.Utc),
+            DateTime.SpecifyKind(course.EndsAtUtc, DateTimeKind.Utc),
+            course.Location,
+            course.Capacity,
+            course.ActiveEnrolments,
+            Math.Max(0L, course.Capacity - course.ActiveEnrolments)));
+    }
+
     [Authorize(Roles = nameof(UserRole.Instructor))]
     [HttpPost]
     [ProducesResponseType<CreateCourseResponse>(StatusCodes.Status201Created)]
@@ -137,6 +186,17 @@ public record CourseSummary(
     DateTime EndsAtUtc,
     string Location,
     uint Capacity);
+
+public record CourseDetails(
+    Guid Id,
+    string Title,
+    string Description,
+    DateTime StartsAtUtc,
+    DateTime EndsAtUtc,
+    string Location,
+    uint Capacity,
+    long ActiveEnrolments,
+    long AvailableSeats);
 
 public sealed class CreateCourseRequest
 {
