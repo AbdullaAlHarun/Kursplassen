@@ -1,9 +1,27 @@
-﻿namespace TestProject1;
+﻿using System.ComponentModel.DataAnnotations;
+using Kursplassen.Dtos;
 
-public class UnitTest1
+namespace TestProject1;
+
+public class RegisterRequestTests
 {
-    [Fact]
-    public void Test1()
+    [Theory]
+    [InlineData(5, false)]
+    [InlineData(6, true)]
+    [InlineData(128, true)]
+    [InlineData(129, false)]
+    public void PasswordLengthMustBeWithinRegistrationLimits(int length, bool expected)
     {
+        var request = new RegisterRequest
+        {
+            Email = "participant@example.com",
+            DisplayName = "Test Participant",
+            Password = new string('a', length)
+        };
+
+        var isValid = Validator.TryValidateObject(
+            request, new ValidationContext(request), null, validateAllProperties: true);
+
+        Assert.Equal(expected, isValid);
     }
 }
