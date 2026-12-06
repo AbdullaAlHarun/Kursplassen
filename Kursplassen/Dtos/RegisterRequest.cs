@@ -14,6 +14,6 @@ public class RegisterRequest
     public string DisplayName { get; set; } = string.Empty;
 
     [Required]
-    [StringLength(128, MinimumLength = 15)]
+    [StringLength(40, MinimumLength = 8)]
     public string Password { get; set; } = string.Empty;
 }
