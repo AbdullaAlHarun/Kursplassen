@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Kursplassen.Data;
 using Kursplassen.Models;
 using Kursplassen.Services;
@@ -99,6 +100,20 @@ builder.Services.AddOpenApi(options =>
 
 var app = builder.Build();
 
+app.Use(async (context, next) =>
+{
+    var startedAt = Stopwatch.GetTimestamp();
+
+    await next(context);
+
+    app.Logger.LogInformation(
+        "HTTP {Method} returned {StatusCode} in {ElapsedMs:F1} ms. Trace ID: {TraceId}",
+        context.Request.Method,
+        context.Response.StatusCode,
+        Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds,
+        Activity.Current?.Id ?? context.TraceIdentifier);
+});
+
 app.UseExceptionHandler();
 
 if (app.Environment.IsDevelopment())
@@ -109,10 +124,6 @@ if (app.Environment.IsDevelopment())
     {
         options.SwaggerEndpoint("/openapi/v1.json", "Kursplassen API v1");
     });
-    app.MapGet("/test-error", () =>
-{
-    throw new InvalidOperationException("Temporary error-handler test.");
-});
 }
 
 app.UseHttpsRedirection();
