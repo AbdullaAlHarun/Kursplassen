@@ -28,6 +28,7 @@ if (keyBytes.Length < 32)
 var signingKey = new SymmetricSecurityKey(keyBytes);
 
 builder.Services.AddControllers();
+builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks();
 
 builder.Services.AddDbContext<KursplassenDbContext>(options =>
@@ -98,6 +99,8 @@ builder.Services.AddOpenApi(options =>
 
 var app = builder.Build();
 
+app.UseExceptionHandler();
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
@@ -106,6 +109,10 @@ if (app.Environment.IsDevelopment())
     {
         options.SwaggerEndpoint("/openapi/v1.json", "Kursplassen API v1");
     });
+    app.MapGet("/test-error", () =>
+{
+    throw new InvalidOperationException("Temporary error-handler test.");
+});
 }
 
 app.UseHttpsRedirection();
