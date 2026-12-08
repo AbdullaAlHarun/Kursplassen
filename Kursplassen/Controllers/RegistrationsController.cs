@@ -45,6 +45,13 @@ public class RegistrationsController(KursplassenDbContext db) : ControllerBase
             return NotFound();
         }
 
+        if (course.StartsAtUtc <= DateTime.UtcNow)
+        {
+            return Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Registration is closed because this course has already started.");
+        }
+
         var activeRegistrations = db.Registrations.Where(registration =>
             registration.CourseId == courseId && registration.CancelledAtUtc == null);
 

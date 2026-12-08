@@ -19,9 +19,12 @@ public class CoursesController(
     public async Task<ActionResult<List<CourseSummary>>> GetCourses(
         CancellationToken cancellationToken)
     {
+        var nowUtc = DateTime.UtcNow;
+
         var courses = await db.Courses
             .AsNoTracking()
-            .Where(course => course.Status == CourseStatus.Published)
+            .Where(course => course.Status == CourseStatus.Published
+                && course.StartsAtUtc > nowUtc)
             .OrderBy(course => course.StartsAtUtc)
             .ThenBy(course => course.Id)
             .Select(course => new CourseSummary(
