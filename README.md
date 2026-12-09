@@ -37,22 +37,31 @@ dotnet ef database update --project ./Kursplassen/Kursplassen.csproj
 dotnet run --project ./Kursplassen/Kursplassen.csproj --launch-profile http
 ```
 
-Open [Swagger UI](http://localhost:5095/swagger).
+Open [Swagger UI](http://localhost:5095/swagger) and check that [the health endpoint](http://localhost:5095/health) returns `Healthy`. A separate checkout on the same machine can share .NET user secrets with the original checkout. Use a fresh local database when checking migrations from scratch.
 
-## Try the API
+## Database design
 
-1. Register two test accounts with `POST /api/auth/register`. New accounts start as Participants.
-2. In your local MySQL console, give one test account the Instructor role. Use the email you registered:
+The project uses EF Core code-first migrations. Instructors own courses, and registrations link participants to courses. Cancelling a registration keeps its history and releases a seat.
+
+## Create demo data and try the API
+
+Open `Kursplassen/Kursplassen.http` in Rider and run the requests in order. Register the four disposable accounts, then promote the two instructor accounts in your local MySQL database before logging in:
 
 ```sql
 UPDATE kursplassen.users
 SET role = 'Instructor'
-WHERE email = 'instructor@example.com';
+WHERE email IN ('instructor@example.test', 'other-instructor@example.test');
 ```
 
-3. Log in as the instructor with `POST /api/auth/login`. Call `GET /api/auth/me` to confirm the role.
-4. Create a draft with `POST /api/courses`, then publish it with `POST /api/courses/{id}/publish`. Check that it appears in `GET /api/courses`.
-5. In the same Swagger tab, log in as the participant. Enrol with `POST /api/courses/{courseId}/registrations`. A successful enrolment returns `201 Created`. A duplicate enrolment or a full course returns `409 Conflict`.
+Copy each login response's `accessToken` into its matching variable in the HTTP client for local use. Keep the placeholders in the submitted file. In Swagger, paste the token into **Authorize**. Replace it when switching accounts.
+
+Create and publish the one-seat course with the first instructor. Choose a future UTC start and end if the sample dates have passed. Use the returned course ID for publishing and enrolment. Use the returned registration ID for cancellation.
+
+The examples cover public course listing, instructor ownership, validation, enrolment, cancellation, and rebooking. For a last-seat check, use a fresh published course with capacity one and two different participants. Send both enrolment requests concurrently and expect one `201` and one `409`. Course details should show one active enrolment and zero available seats.
+
+## Authentication rate limits
+
+Login and registration each allow five requests per minute per IP address. Separate limits allow a few normal retries and slow down repeated login attempts and account creation. Requests above the limit receive `429 Too Many Requests`.
 
 ## Run tests
 
@@ -60,4 +69,10 @@ WHERE email = 'instructor@example.com';
 dotnet test ./Kursplassen.sln
 ```
 
-The xUnit tests check the minimum and maximum password lengths for account registration.
+The suite includes four registration password-validation cases and an integration test that starts the API and checks that `GET /health` returns `200 OK` and `Healthy`. The integration test uses test-only configuration and does not require a running MySQL server.
+
+## AI reflection
+
+I built Kursplassen in Rider and tested it using Swagger, PowerShell, and xUnit.
+
+I used ChatGPT for code suggestions, troubleshooting, and help drafting documentation. I reviewed the suggestions and checked them against my project. For example, I tested the course filter with a course that had already started to confirm the expected behaviour.

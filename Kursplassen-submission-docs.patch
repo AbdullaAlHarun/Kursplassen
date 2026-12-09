@@ -1,0 +1,227 @@
+diff --git a/Kursplassen/Kursplassen.http b/Kursplassen/Kursplassen.http
+index 596a653..af13b2a 100644
+--- a/Kursplassen/Kursplassen.http
++++ b/Kursplassen/Kursplassen.http
+@@ -1,10 +1,158 @@
+-@Kursplassen_HostAddress = http://localhost:5095
++@baseUrl = http://localhost:5095
++@instructorToken = paste-instructor-token
++@otherInstructorToken = paste-other-instructor-token
++@participantToken = paste-participant-token
++@courseId = paste-created-course-id
++@registrationId = paste-registration-id
+ 
+-POST {{Kursplassen_HostAddress}}/api/auth/register
++### Register instructor
++POST {{baseUrl}}/api/auth/register
++Content-Type: application/json
++
++{
++  "email": "instructor@example.test",
++  "displayName": "instructor",
++  "password": "LocalDemoOnly2026!"
++}
++
++### Register other-instructor
++POST {{baseUrl}}/api/auth/register
++Content-Type: application/json
++
++{
++  "email": "other-instructor@example.test",
++  "displayName": "other-instructor",
++  "password": "LocalDemoOnly2026!"
++}
++
++### Register participant
++POST {{baseUrl}}/api/auth/register
++Content-Type: application/json
++
++{
++  "email": "participant@example.test",
++  "displayName": "participant",
++  "password": "LocalDemoOnly2026!"
++}
++
++### Register other-participant
++POST {{baseUrl}}/api/auth/register
++Content-Type: application/json
++
++{
++  "email": "other-participant@example.test",
++  "displayName": "other-participant",
++  "password": "LocalDemoOnly2026!"
++}
++
++### Log in as instructor and copy accessToken to instructorToken
++POST {{baseUrl}}/api/auth/login
++Content-Type: application/json
++
++{
++  "email": "instructor@example.test",
++  "password": "LocalDemoOnly2026!"
++}
++
++### Log in as other-instructor and copy accessToken to otherInstructorToken
++POST {{baseUrl}}/api/auth/login
++Content-Type: application/json
++
++{
++  "email": "other-instructor@example.test",
++  "password": "LocalDemoOnly2026!"
++}
++
++### Log in as participant and copy accessToken to participantToken
++POST {{baseUrl}}/api/auth/login
+ Content-Type: application/json
+ 
+ {
+   "email": "participant@example.test",
+-  "displayName": "Test Participant",
+-  "password": "LocalTestPassword2026"
+-}
+\ No newline at end of file
++  "password": "LocalDemoOnly2026!"
++}
++
++### Create course without a JWT - expect 401
++POST {{baseUrl}}/api/courses
++Content-Type: application/json
++
++{
++  "title": "One-seat demo course",
++  "description": "Reproducible enrolment demo.",
++  "startsAtUtc": "2027-01-20T09:00:00Z",
++  "endsAtUtc": "2027-01-20T10:00:00Z",
++  "location": "Oslo",
++  "capacity": 1
++}
++
++### Invalid capacity as instructor - expect 400
++POST {{baseUrl}}/api/courses
++Authorization: Bearer {{instructorToken}}
++Content-Type: application/json
++
++{
++  "title": "One-seat demo course",
++  "description": "Reproducible enrolment demo.",
++  "startsAtUtc": "2027-01-20T09:00:00Z",
++  "endsAtUtc": "2027-01-20T10:00:00Z",
++  "location": "Oslo",
++  "capacity": 0
++}
++
++### Create draft - expect 201, copy id to courseId
++POST {{baseUrl}}/api/courses
++Authorization: Bearer {{instructorToken}}
++Content-Type: application/json
++
++{
++  "title": "One-seat demo course",
++  "description": "Reproducible enrolment demo.",
++  "startsAtUtc": "2027-01-20T09:00:00Z",
++  "endsAtUtc": "2027-01-20T10:00:00Z",
++  "location": "Oslo",
++  "capacity": 1
++}
++
++### Edit another instructor’s course - expect 404
++PUT {{baseUrl}}/api/courses/{{courseId}}
++Authorization: Bearer {{otherInstructorToken}}
++Content-Type: application/json
++
++{
++  "title": "One-seat demo course",
++  "description": "Reproducible enrolment demo.",
++  "startsAtUtc": "2027-01-20T09:00:00Z",
++  "endsAtUtc": "2027-01-20T10:00:00Z",
++  "location": "Oslo",
++  "capacity": 1
++}
++
++### Delete another instructor’s course - expect 404
++DELETE {{baseUrl}}/api/courses/{{courseId}}
++Authorization: Bearer {{otherInstructorToken}}
++
++### Publish draft - expect 204
++POST {{baseUrl}}/api/courses/{{courseId}}/publish
++Authorization: Bearer {{instructorToken}}
++
++### List upcoming published courses - expect 200
++GET {{baseUrl}}/api/courses
++
++### Enrol - expect 201, copy id to registrationId
++POST {{baseUrl}}/api/courses/{{courseId}}/registrations
++Authorization: Bearer {{participantToken}}
++
++### Read course details - expect one active enrolment
++GET {{baseUrl}}/api/courses/{{courseId}}
++
++### List own registrations - expect 200
++GET {{baseUrl}}/api/registrations/mine
++Authorization: Bearer {{participantToken}}
++
++### Cancel own registration - expect 204
++DELETE {{baseUrl}}/api/registrations/{{registrationId}}
++Authorization: Bearer {{participantToken}}
++
++### Re-enrol as the same participant - expect 201
++POST {{baseUrl}}/api/courses/{{courseId}}/registrations
++Authorization: Bearer {{participantToken}}
+diff --git a/README.md b/README.md
+index 525b6ca..9c908ce 100644
+--- a/README.md
++++ b/README.md
+@@ -37,22 +37,31 @@ dotnet ef database update --project ./Kursplassen/Kursplassen.csproj
+ dotnet run --project ./Kursplassen/Kursplassen.csproj --launch-profile http
+ ```
+ 
+-Open [Swagger UI](http://localhost:5095/swagger).
++Open [Swagger UI](http://localhost:5095/swagger) and check that [the health endpoint](http://localhost:5095/health) returns `Healthy`. A separate checkout on the same machine can share .NET user secrets with the original checkout. Use a fresh local database when checking migrations from scratch.
+ 
+-## Try the API
++## Database design
+ 
+-1. Register two test accounts with `POST /api/auth/register`. New accounts start as Participants.
+-2. In your local MySQL console, give one test account the Instructor role. Use the email you registered:
++The project uses EF Core code-first migrations. Instructors own courses, and registrations link participants to courses. Cancelling a registration keeps its history and releases a seat.
++
++## Create demo data and try the API
++
++Open `Kursplassen/Kursplassen.http` in Rider and run the requests in order. Register the four disposable accounts, then promote the two instructor accounts in your local MySQL database before logging in:
+ 
+ ```sql
+ UPDATE kursplassen.users
+ SET role = 'Instructor'
+-WHERE email = 'instructor@example.com';
++WHERE email IN ('instructor@example.test', 'other-instructor@example.test');
+ ```
+ 
+-3. Log in as the instructor with `POST /api/auth/login`. Call `GET /api/auth/me` to confirm the role.
+-4. Create a draft with `POST /api/courses`, then publish it with `POST /api/courses/{id}/publish`. Check that it appears in `GET /api/courses`.
+-5. In the same Swagger tab, log in as the participant. Enrol with `POST /api/courses/{courseId}/registrations`. A successful enrolment returns `201 Created`. A duplicate enrolment or a full course returns `409 Conflict`.
++Copy each login response's `accessToken` into its matching variable in the HTTP client for local use. Keep the placeholders in the submitted file. In Swagger, paste the token into **Authorize**. Replace it when switching accounts.
++
++Create and publish the one-seat course with the first instructor. Choose a future UTC start and end if the sample dates have passed. Use the returned course ID for publishing and enrolment. Use the returned registration ID for cancellation.
++
++The examples cover public course listing, instructor ownership, validation, enrolment, cancellation, and rebooking. For a last-seat check, use a fresh published course with capacity one and two different participants. Send both enrolment requests concurrently and expect one `201` and one `409`. Course details should show one active enrolment and zero available seats.
++
++## Authentication rate limits
++
++Login and registration each allow five requests per minute per IP address. Separate limits allow a few normal retries and slow down repeated login attempts and account creation. Requests above the limit receive `429 Too Many Requests`.
+ 
+ ## Run tests
+ 
+@@ -60,4 +69,12 @@ WHERE email = 'instructor@example.com';
+ dotnet test ./Kursplassen.sln
+ ```
+ 
+-The xUnit tests check the minimum and maximum password lengths for account registration.
++The suite includes four registration password-validation cases and an integration test that starts the API and checks that `GET /health` returns `200 OK` and `Healthy`. The integration test uses test-only configuration and does not require a running MySQL server.
++
++## AI reflection
++
++I used ChatGPT to break down the assignment, discuss implementation choices, draft code and test examples, and troubleshoot errors. It helped me add course start-time checks, global error handling, request logging, rate limiting, and the health integration test.
++
++I applied the changes in Rider and checked the behaviour in Swagger, PowerShell, and xUnit. Examples include comparing registration cancellation as the owner and as a different participant, checking that a cancellation freed a seat, and verifying both the rate-limit response and successful login after the limit reset. I removed the temporary error route after checking the JSON response and verified it then returned 404.
++
++A limitation was that ChatGPT could suggest expected results without observing my local API. A successful course-list response alone, for example, only showed that future courses still appeared. Testing with a published course that had already started was needed to confirm the filter and enrolment rejection.
